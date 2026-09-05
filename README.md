@@ -131,11 +131,8 @@ mvn install      # 装入本地仓库 ~/.m2/repository/io/github/chance722/model
 ## 验证方式
 
 ```bash
-# starter 自身单测（core 纯 JUnit，不依赖 Spring）
+# starter 自身单测（core 纯 JUnit，不依赖 Spring；spring 包为完整 Boot 上下文冒烟）
 mvn test
-
-# 接入方集成测试示例（game-market-agent）：
-mvn test -Dtest=ModelgenStarterIntegrationTest -Dskip.npm
 ```
 
 ## 注意事项

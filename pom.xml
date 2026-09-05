@@ -46,7 +46,7 @@
         <maven.compiler.target>17</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <!-- 编译基线用标准 Spring Boot 3.x；运行时由宿主（如 game-market-agent）的 Boot 版本提供，版本在此只用于编译。 -->
+        <!-- 编译基线用标准 Spring Boot 3.x；运行时由宿主的 Boot 版本提供，版本在此只用于编译。 -->
         <spring-boot.version>3.2.5</spring-boot.version>
     </properties>
 

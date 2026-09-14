@@ -84,6 +84,20 @@ class TsFileGeneratorTest {
                 null, false, "ChatController#sendMessage");
     }
 
+    /** 路径参数 + @RequestBody：这类接口最容易踩「把整个 req 当 body」的坑（2026-09-15 修）。 */
+    private static ApiEndpoint archiveSession() {
+        return new ApiEndpoint("POST", "/api/chat/sessions/{sessionId}/archive", "归档会话", "archiveRequest",
+                CreateSessionRequest.class,
+                List.of(new ApiParam("sessionId", String.class, true, true)),
+                ChatSession.class, true, "ChatController#archiveSession");
+    }
+
+    /** 无路径参数的 PUT + @RequestBody：以前把整个 req（含嵌套的 body 字段）当 body 发。 */
+    private static ApiEndpoint updateProfile() {
+        return new ApiEndpoint("PUT", "/api/profile", "更新资料", "updateProfileRequest",
+                CreateSessionRequest.class, List.of(), ChatSession.class, true, "ProfileController#update");
+    }
+
     private static GenOptions opts() {
         return new GenOptions();
     }
@@ -171,6 +185,43 @@ class TsFileGeneratorTest {
         String requests = gen.generate(List.of(getSessions())).get("requests.ts");
         assertTrue(requests.contains("let locationPrefix = '//game.yy.com';"));
         assertTrue(requests.contains("locationPrefix = '//test.game.yy.com';"));
+    }
+
+    // ---------- body 字段不能整包发（2026-09-15 修） ----------
+
+    @Test
+    void restfulWithBodySendsBodyFieldYy() {
+        // 带路径参数 + @RequestBody：body 必须是 req?.<bodyName>
+        String requests = generator(true).generate(List.of(archiveSession(), getSession())).get("requests.ts");
+
+        assertTrue(requests.contains("req?.archiveRequest"), "有 body 时应发 req?.<bodyName>");
+        assertTrue(requests.contains("'Content-Type': 'application/json'"));
+        // 没有 body 的 restful（GET 详情）保持 omit(req, ['sessionId'])
+        assertTrue(requests.contains("omit(req, ['sessionId'])"));
+        // 带 body 的那个接口块里不该再出现 omit(req, ...)
+        int archiveAt = requests.indexOf("`/api/chat/sessions/${req.sessionId}/archive`");
+        assertTrue(archiveAt > 0);
+        String archiveBlock = requests.substring(archiveAt, Math.min(requests.length(), archiveAt + 400));
+        assertFalse(archiveBlock.contains("omit(req,"), "带 body 的 restful 接口不该把整个 req 当 body");
+    }
+
+    @Test
+    void restfulWithBodySendsBodyFieldAxios() {
+        String requests = axiosGenerator(true).generate(List.of(archiveSession())).get("requests.ts");
+
+        assertTrue(requests.contains("req?.archiveRequest"));
+        assertTrue(requests.contains("'Content-Type': 'application/json'"));
+        assertFalse(requests.contains("omit(req,"));
+    }
+
+    @Test
+    void putWithBodySendsBodyField() {
+        // 无路径参数的 PUT：以前把整个 req（含嵌套 body 字段）当 body 发，服务端字段全空
+        String axiosRequests = axiosGenerator(true).generate(List.of(updateProfile())).get("requests.ts");
+        assertTrue(axiosRequests.contains("req?.updateProfileRequest"));
+
+        String yyRequests = generator(true).generate(List.of(updateProfile())).get("requests.ts");
+        assertTrue(yyRequests.contains("req?.updateProfileRequest"));
     }
 
     @Test

@@ -306,7 +306,15 @@ public final class TsFileGenerator {
         String indent = "    ";
 
         if (safeUri.contains("{")) {
-            // restful：{xxx} → ${req.xxx} 模板串，omit(req, ['xxx'])
+            /*
+             * restful：{xxx} → ${req.xxx} 模板串。
+             *
+             * 2026-09-15 修（yy 模板）：原来这里**一律**把 `omit(req, [路径参数])` 当第二个参数（body）发出去，
+             * 而生成的类型声明是 `{ id: ..., request: Body }` —— 「路径参数 + @RequestBody」的接口
+             * （如 POST /api/moments/{id}/comments）会把 `{request:{...}}` 整个发出去，服务端拿不到 body 字段。
+             * 现在与非 restful 的 JSON 分支对齐：有 body → `req?.<bodyName>`；没有 body 才 `omit(req, [...])`；
+             * query 参数用 makeRequestUrl 拼到 URL 上（以前会被塞进 body）。
+             */
             String[] info = ToSafeString.getUriRestfulInfo(safeUri);
             String params = "";
             if (info.length > 1) {
@@ -316,12 +324,40 @@ public final class TsFileGenerator {
                 }
                 params = String.join(",", ps);
             }
+            boolean hasBody = ep.requestBodyType() != null && isBodyMethod(method);
+            String urlExpr = "locationPrefix + `" + info[0] + "`";
+            List<ApiParam> queryParams = ep.params().stream()
+                    .filter(p -> p.kind() == ApiParam.Kind.QUERY)
+                    .toList();
+            if (!queryParams.isEmpty()) {
+                String keysJson = queryParams.stream()
+                        .map(p -> "'" + p.name() + "'")
+                        .collect(Collectors.joining(","));
+                urlExpr = "makeRequestUrl(" + urlExpr + ", pick(req, [" + keysJson + "]))";
+            }
+            if (hasBody) {
+                return indent + "/**\n"
+                        + indent + " * " + comment + "\n"
+                        + indent + " */\n"
+                        + indent + "\"" + key + "\": (req?: ApiModels[\"" + key + "\"][\"req\"]) => {\n"
+                        + indent + "    return fetcher." + method + "(\n"
+                        + indent + "        " + urlExpr + ",\n"
+                        + indent + "        req?." + ep.requestBodyName() + ",\n"
+                        + indent + "        {\n"
+                        + indent + "          headers: {\n"
+                        + indent + "            'Content-Type': 'application/json',\n"
+                        + headerParamLines(ep, indent)
+                        + indent + "          }\n"
+                        + indent + "        }\n"
+                        + indent + "    ) as Promise<ApiModels[\"" + key + "\"][\"res\"]>;\n"
+                        + indent + "}\n";
+            }
             return indent + "/**\n"
                     + indent + " * " + comment + "\n"
                     + indent + " */\n"
                     + indent + "\"" + key + "\": (req?: ApiModels[\"" + key + "\"][\"req\"]) => {\n"
                     + indent + "    return fetcher." + method + "(\n"
-                    + indent + "        locationPrefix + `" + info[0] + "`,\n"
+                    + indent + "        " + urlExpr + ",\n"
                     + indent + "        omit(req, [" + params + "])\n"
                     + indent + "    ) as Promise<ApiModels[\"" + key + "\"][\"res\"]>;\n"
                     + indent + "}\n";
@@ -401,7 +437,25 @@ public final class TsFileGenerator {
                     + indent + "}\n";
         }
 
-        // 其余方法（GET/PUT/DELETE/PATCH...）：直传 req
+        // 其余方法：GET/DELETE 直传 req（query）；PUT/PATCH 有 @RequestBody 时发 req?.<bodyName>
+        // （2026-09-15 修：以前 PUT/PATCH 把整个 req 当 body，服务端同样是 `{request:{...}}` 拿不到字段）
+        if (isBodyMethod(method) && ep.requestBodyType() != null) {
+            return indent + "/**\n"
+                    + indent + " * " + comment + "\n"
+                    + indent + " */\n"
+                    + indent + "\"" + key + "\": (req?: ApiModels[\"" + key + "\"][\"req\"]) => {\n"
+                    + indent + "    return fetcher." + method + "(\n"
+                    + indent + "        locationPrefix + \"" + safeUri + "\",\n"
+                    + indent + "        req?." + ep.requestBodyName() + ",\n"
+                    + indent + "        {\n"
+                    + indent + "          headers: {\n"
+                    + indent + "            'Content-Type': 'application/json',\n"
+                    + headerParamLines(ep, indent)
+                    + indent + "          }\n"
+                    + indent + "        }\n"
+                    + indent + "    ) as Promise<ApiModels[\"" + key + "\"][\"res\"]>;\n"
+                    + indent + "}\n";
+        }
         return indent + "/**\n"
                 + indent + " * " + comment + "\n"
                 + indent + " */\n"
@@ -429,7 +483,14 @@ public final class TsFileGenerator {
         String thenData = ").then((r) => r.data) as Promise<ApiModels[\"" + key + "\"][\"res\"]>";
 
         if (safeUri.contains("{")) {
-            // restful：{xxx} → ${req.xxx} 模板串，omit(req, ['xxx'])
+            /*
+             * restful：{xxx} → ${req.xxx} 模板串。
+             *
+             * 2026-09-15 修（axios 模板）：原来 POST/PUT/PATCH 一律把 `omit(req, [路径参数])` 当 body 发，
+             * 而类型声明是 `{ id, request: Body }` → 服务端收到的是 `{request:{...}}`，body 字段全空
+             * （duoyu-blog 的评论回复就是这么坏的）。有 @RequestBody 时改成 `req?.<bodyName>`，
+             * query 参数进 config.params；只有「没有 body 的 POST/PUT/PATCH」才保持原来的 omit 当 body。
+             */
             String[] info = ToSafeString.getUriRestfulInfo(safeUri);
             String omitArg = restfulOmitArg(info);
             String open = indent + "/**\n"
@@ -438,8 +499,24 @@ public final class TsFileGenerator {
                     + indent + "\"" + key + "\": (req?: ApiModels[\"" + key + "\"][\"req\"]) => {\n"
                     + indent + "    return request." + method + "(\n"
                     + indent + "        locationPrefix + `" + info[0] + "`,\n";
+            if (isBodyMethod(method) && ep.requestBodyType() != null) {
+                List<String> queryKeys = ep.params().stream()
+                        .filter(p -> p.kind() == ApiParam.Kind.QUERY)
+                        .map(ApiParam::name)
+                        .toList();
+                String paramsExpr = queryKeys.isEmpty() ? null
+                        : "pick(req, [" + queryKeys.stream()
+                        .map(k -> "'" + k + "'")
+                        .collect(Collectors.joining(",")) + "])";
+                String config = axiosConfig(ep, "application/json", paramsExpr, indent);
+                return open
+                        + indent + "        req?." + ep.requestBodyName() + ",\n"
+                        + (config != null ? config + ",\n" : "")
+                        + indent + "    " + thenData + ";\n"
+                        + indent + "}\n";
+            }
             if (isBodyMethod(method)) {
-                // POST/PUT/PATCH：omit 后的 req 作为 body
+                // 没有 body 的 POST/PUT/PATCH：omit 后的 req 作为 body（保持原行为）
                 String config = axiosConfig(ep, null, null, indent);
                 return open
                         + indent + "        " + omitArg + ",\n"
@@ -524,7 +601,15 @@ public final class TsFileGenerator {
                     + indent + "    " + thenData + ";\n"
                     + indent + "}\n";
         }
-        // PUT/PATCH
+        // PUT/PATCH：有 @RequestBody 时发 req?.<bodyName>（2026-09-15 修，原因同 restful 分支）
+        if (ep.requestBodyType() != null) {
+            String bodyConfig = axiosConfig(ep, "application/json", null, indent);
+            return open
+                    + indent + "        req?." + ep.requestBodyName() + ",\n"
+                    + (bodyConfig != null ? bodyConfig + ",\n" : "")
+                    + indent + "    " + thenData + ";\n"
+                    + indent + "}\n";
+        }
         String config = axiosConfig(ep, null, null, indent);
         return open
                 + indent + "        req,\n"

@@ -25,7 +25,7 @@ Spring Boot 启动
 <dependency>
   <groupId>io.github.chance722</groupId>
   <artifactId>modelgen-starter</artifactId>
-  <version>1.0.0</version>
+  <version>1.0.1</version>
 </dependency>
 ```
 
@@ -93,35 +93,27 @@ fe/src/models/
 mvn install      # 装入本地仓库 ~/.m2/repository/io/github/chance722/modelgen-starter/
 ```
 
-### 发布到 GitHub Packages
+### 发布到 Maven Central（推荐）
 
-本仓库已配好 `distributionManagement` 指向 GitHub Packages（`maven.pkg.github.com/Chance722/modelgen-starter`），并附带 GitHub Actions 发布流程：
+本仓库已配置 `central` profile（sources/javadoc、GPG 签名、`central-publishing-maven-plugin`）。push 一个 `v*` 标签（如 `v1.0.1`）会触发 `.github/workflows/publish-central.yml`，自动跑测试并发布到 Maven Central（Sonatype Central Portal）；也可在 Actions 页面手动触发。
 
-- **自动发布**：push 一个 `v*` 标签（如 `v1.0.0`），工作流 `.github/workflows/publish.yml` 自动跑测试并 `mvn deploy`（用仓库自带 `GITHUB_TOKEN`，无需手动配凭据）。
-- **手动发布**：`~/.m2/settings.xml` 配好 GitHub PAT（需 `read:packages` + `write:packages` 权限），然后 `mvn deploy`；认证配置见 `docs/publish-guide.md`。
+首次发布前需要一次性准备 Central Portal namespace、GPG 密钥、User Token 和 GitHub Secrets，步骤见 `docs/publish-guide.md`。
 
-> GitHub Packages 的包版本**不可覆盖**：发布已存在的版本号会报错，需升版本号再发（发布前务必先本地跑 `mvn test`）。
+> Maven Central 版本**不可覆盖**且不能是 `-SNAPSHOT`：发错只能升版本号重发，发布前务必先本地 `mvn test`。
 
-**你的其他项目引用**：pom 加仓库 + 依赖：
+**你的其他项目引用**：Maven Central 是 Maven 默认仓库，无需配置 `<repositories>`、无需 PAT，直接加依赖即可：
 
 ```xml
-<repositories>
-  <repository>
-    <id>github</id>
-    <url>https://maven.pkg.github.com/Chance722/modelgen-starter</url>
-  </repository>
-</repositories>
-
-<dependencies>
-  <dependency>
-    <groupId>io.github.chance722</groupId>
-    <artifactId>modelgen-starter</artifactId>
-    <version>1.0.0</version>
-  </dependency>
-</dependencies>
+<dependency>
+  <groupId>io.github.chance722</groupId>
+  <artifactId>modelgen-starter</artifactId>
+  <version>1.0.1</version>
+</dependency>
 ```
 
-> 消费方拉取 GitHub Packages 需要认证：`~/.m2/settings.xml` 配 GitHub PAT（`read:packages` 即可），否则报 401。公开仓库也需认证，这是 GitHub Packages 的特性。
+### 发布到 GitHub Packages（可选）
+
+仓库同时保留原有 GitHub Packages 发布能力（`github-packages` profile + `.github/workflows/publish.yml`，push `v*` 标签同样会自动发布）。手动发布用 `mvn -Pgithub-packages deploy`，消费方仍需配置 GitHub Packages 仓库和 PAT（`read:packages`），详见 `docs/publish-guide.md`。
 
 ### 前提
 

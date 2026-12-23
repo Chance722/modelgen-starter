@@ -10,7 +10,7 @@
     -->
     <groupId>io.github.chance722</groupId>
     <artifactId>modelgen-starter</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <packaging>jar</packaging>
 
     <name>modelgen-starter</name>
@@ -24,21 +24,24 @@
         </license>
     </licenses>
 
+    <developers>
+        <developer>
+            <id>Chance722</id>
+            <name>Chance722</name>
+            <email>Chance722@users.noreply.github.com</email>
+            <url>https://github.com/Chance722</url>
+        </developer>
+    </developers>
+
     <scm>
         <connection>scm:git:https://github.com/Chance722/modelgen-starter.git</connection>
         <developerConnection>scm:git:https://github.com/Chance722/modelgen-starter.git</developerConnection>
         <url>https://github.com/Chance722/modelgen-starter</url>
     </scm>
 
-    <!-- 发布到 GitHub Packages（本仓库 Maven registry）。push v* 标签触发 .github/workflows/publish.yml 自动 deploy；
-         手动发布见 docs/publish-guide.md。GitHub Packages 包版本不可覆盖，发错需升版本号。 -->
-    <distributionManagement>
-        <repository>
-            <id>github</id>
-            <name>GitHub Packages</name>
-            <url>https://maven.pkg.github.com/Chance722/modelgen-starter</url>
-        </repository>
-    </distributionManagement>
+    <!-- 发布：Maven Central 用 -Pcentral（.github/workflows/publish-central.yml 自动发布）；
+         GitHub Packages 用 -Pgithub-packages（.github/workflows/publish.yml）。
+         首次配置、手动发布见 docs/publish-guide.md；两处版本均不可覆盖，发错需升版本号。 -->
 
     <properties>
         <java.version>17</java.version>
@@ -118,14 +121,6 @@
         </dependency>
     </dependencies>
 
-    <!-- 从 GitHub Packages 解析依赖（发布与自用；消费方需在各自 pom 配同样仓库，见 README） -->
-    <repositories>
-        <repository>
-            <id>github</id>
-            <url>https://maven.pkg.github.com/Chance722/modelgen-starter</url>
-        </repository>
-    </repositories>
-
     <build>
         <plugins>
             <plugin>
@@ -144,4 +139,84 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- 发布到 GitHub Packages 时启用：mvn -Pgithub-packages deploy -->
+        <profile>
+            <id>github-packages</id>
+            <distributionManagement>
+                <repository>
+                    <id>github</id>
+                    <name>GitHub Packages</name>
+                    <url>https://maven.pkg.github.com/Chance722/modelgen-starter</url>
+                </repository>
+            </distributionManagement>
+        </profile>
+
+        <!-- 发布到 Maven Central 时启用：mvn -Pcentral deploy -->
+        <profile>
+            <id>central</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.5.0</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.12.0</version>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                        <configuration>
+                            <gpgArguments>
+                                <arg>--pinentry-mode</arg>
+                                <arg>loopback</arg>
+                            </gpgArguments>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.12.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>central</publishingServerId>
+                            <autoPublish>true</autoPublish>
+                            <waitUntil>published</waitUntil>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

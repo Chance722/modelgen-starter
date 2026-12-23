@@ -69,13 +69,98 @@ mvn test        # 跑全部单测（core 为纯 JUnit）
 mvn install     # 装进本地仓库，接入方本机即可引用
 ```
 
-### 3. 发布到 GitHub Packages
+### 3. 发布到 Maven Central（推荐）
 
-本仓库已配置 `distributionManagement` 指向 GitHub Packages（`maven.pkg.github.com/Chance722/modelgen-starter`），支持自动与手动两种发布：
+仓库已配置 `central` profile：`maven-source-plugin` 产出 `-sources.jar`、`maven-javadoc-plugin` 产出 `-javadoc.jar`、`maven-gpg-plugin` 为所有产物生成 `.asc` 签名、`central-publishing-maven-plugin` 打包上传到 Central Portal 并自动发布。
 
-**自动发布（推荐）**：push 一个 `v*` 标签（如 `v1.0.0`），`.github/workflows/publish.yml` 自动跑测试并 `mvn deploy`。工作流用仓库自带的 `GITHUB_TOKEN`，无需手动配凭据。
+push 一个 `v*` 标签（当前 pom 版本为 `1.0.1`，对应标签 `v1.0.1`）会触发 `.github/workflows/publish-central.yml` 自动执行 `mvn -B -Pcentral deploy`；也可在 GitHub 仓库 Actions 页面手动触发 `workflow_dispatch`。
 
-**手动发布**：本机 `~/.m2/settings.xml` 配 GitHub PAT（GitHub → Settings → Developer settings → Personal access tokens，勾选 `read:packages` + `write:packages`）：
+#### 3.1 首次发布前的一次性准备
+
+1. **登录 Central Portal 并确认 namespace**
+   - 打开 https://central.sonatype.com/ ，用 GitHub 账号 `Chance722` 登录（Sign In）。
+   - 确认名下已有 namespace `io.github.chance722`（右上角账号 → View Namespaces）；若没有，点 Add Namespace 添加 `io.github.chance722` 并按页面提示通过 GitHub 验证。
+   - namespace 验证通过后，`io.github.chance722` 坐标才允许发布。
+
+2. **生成 GPG 密钥、上传公钥、导出私钥**
+
+   本机需有 `gpg`（Windows 可用 Git Bash 自带的 gpg，或安装 Gpg4win）：
+
+   ```bash
+   gpg --full-generate-key
+   # 选 RSA and RSA (default) 或 RSA (sign only)，4096 bit，设置 passphrase
+   gpg --list-secret-keys --keyid-format=long
+   # 记下 sec 行里的 KEY_ID（如 rsa4096/ABCD1234EF567890 中 / 后面的 16 位）
+   gpg --keyserver keyserver.ubuntu.com --send-keys <KEY_ID>
+   gpg --armor --export-secret-keys <KEY_ID> > gpg-private-key.asc
+   ```
+
+   - Central 验证签名时会从公钥服务器拉取公钥，支持的服务器：`keyserver.ubuntu.com`、`keys.openpgp.org`、`pgp.mit.edu`，至少上传一个（推荐 `keyserver.ubuntu.com`）。
+   - `gpg-private-key.asc` 是私钥，**不要提交到仓库或发给他人**，只填入 GitHub Secrets。
+
+3. **生成 Central Portal User Token**
+   - 打开 https://central.sonatype.com/usertoken ，点 **Generate User Token**，设置名称和有效期。
+   - 弹窗会显示 Username 和 Password（只显示一次），这就是发布凭据；**不是** Central Portal 的登录密码，也不是 GitHub 密码。
+
+4. **在 GitHub 仓库配置 Secrets**（Settings → Secrets and variables → Actions → New repository secret）
+
+   | Secret | 值 |
+   |---|---|
+   | `GPG_PRIVATE_KEY` | `gpg-private-key.asc` 的完整文本（含 BEGIN/END 行） |
+   | `GPG_PASSPHRASE` | 生成 GPG 密钥时设置的 passphrase |
+   | `CENTRAL_USERNAME` | User Token 的 Username |
+   | `CENTRAL_PASSWORD` | User Token 的 Password |
+
+#### 3.2 发布
+
+- **自动发布（推荐）**：确认版本号（当前 `1.0.1`）已提交并推送到 GitHub，然后打标签并推送：
+
+  ```bash
+  git tag v1.0.1
+  git push origin v1.0.1
+  ```
+
+  `.github/workflows/publish-central.yml` 会自动执行 `mvn -B -Pcentral deploy`。插件校验 deployment 后自动发布（`autoPublish=true`、`waitUntil=published`），Actions 日志出现 `BUILD SUCCESS` 即成功。发布状态可在 https://central.sonatype.com/publishing/deployments 查看。
+
+- **手动触发**：GitHub 仓库 Actions → Publish to Maven Central → Run workflow（需先配好上述 Secrets）。
+
+- **本机手动发布**：本机 `~/.m2/settings.xml` 配置 central User Token，并确保本机 gpg 已导入私钥、已设置 `MAVEN_GPG_PASSPHRASE` 环境变量，然后执行 `mvn -Pcentral deploy`：
+
+  ```xml
+  <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+    <servers>
+      <server>
+        <id>central</id>
+        <username>User Token 的 Username</username>
+        <password>User Token 的 Password</password>
+      </server>
+    </servers>
+  </settings>
+  ```
+
+- **本地预检（不联网、不上传）**：`mvn -Pcentral -DskipUpload=true deploy` 只生成并签名发布包，输出在 `target/central-publishing/central-bundle.zip`。
+
+> 刚发布成功后，Maven Central 同步和索引更新需要一些时间，消费方可能要稍等一段时间才能直接解析到新版本。
+
+### 3.3 版本与覆盖规则
+
+Maven Central 的正式版本**不可覆盖、不可删除**，版本号也不能以 `-SNAPSHOT` 结尾；发布已存在的版本会校验失败。
+
+发布策略：本地开发用 `mvn install` 联调；要发布时升正式版本号，发布前先 `mvn test`。`v1.0.0` 标签指向旧提交（缺少后续修复），因此首次发布到 Central 使用 `1.0.1`。
+
+### 3.4 接入方如何引用
+
+Maven Central 是 Maven 的默认仓库，接入方**无需配置 `<repositories>`，也无需 PAT / `settings.xml` 认证**，直接声明依赖即可（见下方「4. 接入方使用」）。若使用公司私服/镜像，确保其已代理 Maven Central。
+
+快照依赖的坑：本项目发布正式版本，不使用 `-SNAPSHOT`。
+
+**怎么确认接入方拉到新版**：重启后看启动日志 `[modelgen] generated N endpoints, M files ... output <项目根>\fe\src\models`，输出到 `fe/src/models` 即新版生效；若跑到根目录 `src/models` 说明还在用旧 jar。
+
+### 3.5 发布到 GitHub Packages（可选，保留原有方式）
+
+仓库同时保留 `github-packages` profile 与 `.github/workflows/publish.yml`：push `v*` 标签会自动跑测试并 `mvn -B -Pgithub-packages deploy`，用仓库自带的 `GITHUB_TOKEN`，无需额外 Secrets。
+
+手动发布：`~/.m2/settings.xml` 配 GitHub PAT（需 `read:packages` + `write:packages`），再执行 `mvn -Pgithub-packages deploy`：
 
 ```xml
 <servers>
@@ -87,25 +172,7 @@ mvn install     # 装进本地仓库，接入方本机即可引用
 </servers>
 ```
 
-然后 `mvn deploy`。
-
-### 3.1 版本与覆盖规则
-
-GitHub Packages 与 Maven Central 不同：**没有快照/正式两个仓之分，所有版本在同一 registry，且任何已发布版本（含 `-SNAPSHOT`）都不可覆盖**——发布已存在的版本号会报 409。
-
-因此发布策略建议：本地开发用 `mvn install` 联调；需要发布给接入方时直接升正式版本号（如 `1.0.0` → `1.0.1`），一次成型。发布前务必先本地 `mvn test`。
-
-### 3.2 接入方如何引用
-
-接入方 pom 需加 GitHub Packages 仓库 + 依赖（见下方「4. 接入方使用」），并在 `~/.m2/settings.xml` 配 GitHub PAT（`read:packages` 即可）供认证。
-
-快照依赖的坑：若用 `-SNAPSHOT` 版本，Maven 默认一天只检查一次远端快照更新，接入方可能用到缓存的旧 jar——构建时加 `-U` 强制检查，或直接升版本号（新版本号本地无缓存会自动拉取）。
-
-**怎么确认接入方拉到新版**：重启后看启动日志 `[modelgen] generated N endpoints, M files ... output <项目根>\fe\src\models`，输出到 `fe/src/models` 即新版生效；若跑到根目录 `src/models` 说明还在用旧 jar。
-
-### 4. 接入方使用
-
-**接入方配置**（GitHub Packages 需仓库 + 认证）：
+GitHub Packages 的包版本同样不可覆盖。消费方若从 GitHub Packages 拉取，需要额外配置仓库和 PAT（`read:packages`）：
 
 ```xml
 <repositories>
@@ -114,17 +181,23 @@ GitHub Packages 与 Maven Central 不同：**没有快照/正式两个仓之分�
     <url>https://maven.pkg.github.com/Chance722/modelgen-starter</url>
   </repository>
 </repositories>
+```
 
+### 4. 接入方使用
+
+**接入方配置**（Maven Central 直接依赖，无需额外仓库或认证）：
+
+```xml
 <dependencies>
   <dependency>
     <groupId>io.github.chance722</groupId>
     <artifactId>modelgen-starter</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
   </dependency>
 </dependencies>
 ```
 
-并在 `~/.m2/settings.xml` 配 GitHub PAT（`read:packages` 即可）。配好后启动即生效，**不需要配任何 `modelgen:` 配置块**——所有项都有默认值：
+配好后启动即生效，**不需要配任何 `modelgen:` 配置块**——所有项都有默认值：
 
 | 配置项 | 默认值 |
 |---|---|

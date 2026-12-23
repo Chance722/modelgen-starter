@@ -40,7 +40,7 @@ public final class ToSafeString {
     public static final int PRETTIER_PRINT_WIDTH = 100;
 
     /**
-     * sanitizeApiUri：移除引号、{@code ${}、反斜杠 u 等潜在注入字符。
+     * sanitizeApiUri：移除引号、${}、反斜杠 u 等潜在注入字符。
      */
     public static String sanitizeApiUri(String uri) {
         if (uri == null || uri.isEmpty()) {

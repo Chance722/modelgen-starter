@@ -40,4 +40,4 @@ jobs:
             </servers>
           </settings>
           EOF
-          mvn -B deploy
+          mvn -B -Pgithub-packages deploy

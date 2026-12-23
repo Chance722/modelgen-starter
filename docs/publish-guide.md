@@ -73,7 +73,7 @@ mvn install     # 装进本地仓库，接入方本机即可引用
 
 仓库已配置 `central` profile：`maven-source-plugin` 产出 `-sources.jar`、`maven-javadoc-plugin` 产出 `-javadoc.jar`、`maven-gpg-plugin` 为所有产物生成 `.asc` 签名、`central-publishing-maven-plugin` 打包上传到 Central Portal 并自动发布。
 
-push 一个 `v*` 标签（当前 pom 版本为 `1.0.1`，对应标签 `v1.0.1`）会触发 `.github/workflows/publish-central.yml` 自动执行 `mvn -B -Pcentral deploy`；也可在 GitHub 仓库 Actions 页面手动触发 `workflow_dispatch`。
+push 一个与 `pom.xml` 版本一致的新 `v*` 标签会触发 `.github/workflows/publish-central.yml` 自动执行 `mvn -B -Pcentral deploy`；也可在 GitHub 仓库 Actions 页面手动触发 `workflow_dispatch`。
 
 #### 3.1 首次发布前的一次性准备
 
@@ -113,14 +113,41 @@ push 一个 `v*` 标签（当前 pom 版本为 `1.0.1`，对应标签 `v1.0.1`�
 
 #### 3.2 发布
 
-- **自动发布（推荐）**：确认版本号（当前 `1.0.1`）已提交并推送到 GitHub，然后打标签并推送：
+##### 一键脚本（推荐）
 
-  ```bash
-  git tag v1.0.1
-  git push origin v1.0.1
-  ```
+前提：4 个 Secrets 已配置；本地在 `main` 分支且工作区干净；能正常 `git push` 到 GitHub；本机有 Node 18+、Maven、JDK 17+。**本地不需要配置 GPG / Central Token**，签名与上传由 GitHub Actions 完成。
 
-  `.github/workflows/publish-central.yml` 会自动执行 `mvn -B -Pcentral deploy`。插件校验 deployment 后自动发布（`autoPublish=true`、`waitUntil=published`），Actions 日志出现 `BUILD SUCCESS` 即成功。发布状态可在 https://central.sonatype.com/publishing/deployments 查看。
+```bash
+npm run release                # 默认 patch +1（按 pom 当前版本自动加 1）
+npm run release -- 1.1.0       # 指定目标版本
+npm run release -- --minor     # 升 minor（x.y.z -> x.(y+1).0）
+npm run release -- --major     # 升 major（x.y.z -> (x+1).0.0）
+npm run release -- --dry-run   # 只检查并打印计划，不改文件/不提交/不推送
+```
+
+脚本按顺序做：
+
+1. 校验在 `main`、工作区干净、目标版本为合法 `x.y.z` 且大于当前版本、本地/远端没有同名标签、Maven Central 尚无该版本；
+2. 更新 `pom.xml`、`README.md`、`docs/publish-guide.md` 中当前版本的依赖示例；
+3. 本地执行 `mvn -B -Pcentral package`：跑全部单测并预检 sources/javadoc 产物（不签名、不上传）；
+4. `git commit -m "chore: release v<version>"` → push `main` → 创建并推送标签 `v<version>`；
+5. 标签触发 `.github/workflows/publish-central.yml`，Actions 在云端跑 `mvn -B -Pcentral deploy`，插件校验后自动发布（`autoPublish=true`、`waitUntil=published`），日志出现 `BUILD SUCCESS` 即成功。
+
+注意：标签名必须与 `pom.xml` 的 `<version>` 一致；版本已发布不可覆盖，也不能移动/复用旧标签。预检失败时脚本会恢复版本文件改动，不会留下半成品提交。
+
+##### 手动发布（与脚本等价）
+
+1. 在 `pom.xml` 升 `<version>` 为新版本（`x.y.z`），同步更新 README / 文档中的依赖示例；
+2. 执行 `mvn -B -Pcentral package`（单测 + sources/javadoc 预检）并通过；
+3. 提交并推送 `main`；
+4. 创建并推送对应标签：
+
+   ```bash
+   git tag vX.Y.Z
+   git push origin vX.Y.Z
+   ```
+
+发布状态可在 https://central.sonatype.com/publishing/deployments 查看。
 
 - **手动触发**：GitHub 仓库 Actions → Publish to Maven Central → Run workflow（需先配好上述 Secrets）。
 
@@ -146,7 +173,7 @@ push 一个 `v*` 标签（当前 pom 版本为 `1.0.1`，对应标签 `v1.0.1`�
 
 Maven Central 的正式版本**不可覆盖、不可删除**，版本号也不能以 `-SNAPSHOT` 结尾；发布已存在的版本会校验失败。
 
-发布策略：本地开发用 `mvn install` 联调；要发布时升正式版本号，发布前先 `mvn test`。`v1.0.0` 标签指向旧提交（缺少后续修复），因此首次发布到 Central 使用 `1.0.1`。
+发布策略：本地开发用 `mvn install` 联调；要发布时用 `npm run release`（或手动升正式版本号并打新标签），每次都是新版本号。`v1.0.0` 标签指向旧提交（缺少后续修复），首次发布到 Central 使用的是 `1.0.1`。
 
 ### 3.4 接入方如何引用
 

@@ -95,11 +95,23 @@ mvn install      # 装入本地仓库 ~/.m2/repository/io/github/chance722/model
 
 ### 发布到 Maven Central（推荐）
 
-本仓库已配置 `central` profile（sources/javadoc、GPG 签名、`central-publishing-maven-plugin`）。push 一个 `v*` 标签（如 `v1.0.1`）会触发 `.github/workflows/publish-central.yml`，自动跑测试并发布到 Maven Central（Sonatype Central Portal）；也可在 Actions 页面手动触发。
+本仓库已配置 `central` profile（sources/javadoc、GPG 签名、`central-publishing-maven-plugin`）。push 一个与 `pom.xml` 版本一致的新 `v*` 标签会触发 `.github/workflows/publish-central.yml`，自动跑测试并发布到 Maven Central（Sonatype Central Portal）。
+
+**一键发布（推荐）**：在干净的 `main` 分支执行，脚本会自动升版本、更新依赖示例、跑 `mvn -Pcentral package` 预检、提交推送并打标签触发自动发布：
+
+```bash
+npm run release                # 默认 patch +1（按 pom 当前版本自动加 1）
+npm run release -- 1.1.0       # 指定目标版本
+npm run release -- --minor     # 升 minor
+npm run release -- --major     # 升 major
+npm run release -- --dry-run   # 只预演，不改文件/不提交/不推送
+```
+
+也可以不用脚本，手动升 `pom.xml` 版本后提交并推送对应的 `v<version>` 标签；具体步骤见 `docs/publish-guide.md`。
 
 首次发布前需要一次性准备 Central Portal namespace、GPG 密钥、User Token 和 GitHub Secrets，步骤见 `docs/publish-guide.md`。
 
-> Maven Central 版本**不可覆盖**且不能是 `-SNAPSHOT`：发错只能升版本号重发，发布前务必先本地 `mvn test`。
+> Maven Central 版本**不可覆盖**且不能是 `-SNAPSHOT`：每个新版本都要升 `pom.xml` 版本号并用新的 `v<version>` 标签；标签和 `pom.xml` 版本必须一致。
 
 **你的其他项目引用**：Maven Central 是 Maven 默认仓库，无需配置 `<repositories>`、无需 PAT，直接加依赖即可：
 

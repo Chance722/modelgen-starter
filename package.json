@@ -1,0 +1,12 @@
+{
+  "name": "modelgen-starter-release-tools",
+  "private": true,
+  "description": "modelgen-starter 发布脚本：升版本、预检、提交推送并由标签触发 Maven Central 自动发布",
+  "scripts": {
+    "release": "node scripts/release.mjs",
+    "release:patch": "node scripts/release.mjs --patch",
+    "release:minor": "node scripts/release.mjs --minor",
+    "release:major": "node scripts/release.mjs --major",
+    "release:dry": "node scripts/release.mjs --dry-run"
+  }
+}
